@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Slot Rogue - 7 Rounds Master</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', 'Noto Sans JP', sans-serif; background-color: #0f172a; color: #f8fafc; overflow-x: hidden; }
+        
+        .slot-rolling { animation: slot-spin 0.1s infinite linear; }
+        @keyframes slot-spin {
+            0% { transform: translateY(-5px); opacity: 0.7; }
+            50% { transform: translateY(5px); opacity: 1; }
+            100% { transform: translateY(-5px); opacity: 0.7; }
+        }
+
+        /* 画面揺れエフェクト */
+        .shake-heavy { animation: shake-anim 0.4s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake-anim {
+            10%, 90% { transform: translate3d(-2px, 0, 0); }
+            20%, 80% { transform: translate3d(4px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-8px, 0, 0); }
+            40%, 60% { transform: translate3d(8px, 0, 0); }
+        }
+
+        /* 斬撃エフェクト */
+        .slash-container { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 50; }
+        .slash-effect {
+            position: absolute; top: 50%; left: 50%; width: 200%; height: 8px;
+            background: white; box-shadow: 0 0 20px 6px rgba(255,255,255,0.9);
+            transform: translate(-50%, -50%) rotate(-45deg) scaleX(0);
+            animation: slash-anim 0.3s ease-out forwards;
+        }
+        @keyframes slash-anim {
+            0% { transform: translate(-50%, -50%) rotate(-45deg) scaleX(0); opacity: 1; }
+            100% { transform: translate(-50%, -50%) rotate(-45deg) scaleX(1); opacity: 0; }
+        }
+
+        .damage-pop { animation: damage-float 1s ease-out forwards; }
+        @keyframes damage-float {
+            0% { transform: translateY(0); opacity: 1; }
+            100% { transform: translateY(-60px); opacity: 0; }
+        }
+
+        .pixel-art { image-rendering: pixelated; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-2 md:p-6">
+
+    <div id="game-container" class="w-full max-w-5xl bg-slate-900 rounded-3xl shadow-2xl border border-slate-700 overflow-hidden relative min-h-[600px] flex flex-col md:flex-row">
+        
+        <!-- LEFT SIDE: Main Game Area -->
+        <div class="flex-grow flex flex-col border-r border-slate-700/50">
+            <div id="hud" class="hidden p-4 bg-slate-800 border-b border-slate-700 flex flex-wrap justify-between items-center gap-4">
+                <div class="flex items-center gap-4">
+                    <div class="flex flex-col">
+                        <span class="text-slate-400 text-[10px] uppercase font-bold tracking-tighter">Health Points</span>
+                        <div class="flex items-center gap-2">
+                            <span id="player-hp-text" class="font-bold text-emerald-400 min-w-[50px]">20/20</span>
+                            <div class="w-24 h-2 bg-slate-700 rounded-full overflow-hidden">
+                                <div id="player-hp-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 100%"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex flex-col border-l border-slate-700 pl-4">
+                        <span class="text-slate-400 text-[10px] uppercase font-bold">Gold</span>
+                        <div id="player-money" class="text-yellow-400 font-black text-lg">0G</div>
+                    </div>
+                    <div class="flex flex-col border-l border-slate-700 pl-4">
+                        <span class="text-slate-400 text-[10px] uppercase font-bold">Round</span>
+                        <div id="current-round" class="text-white font-bold text-lg">1/7</div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="view-area" class="flex-grow flex flex-col items-center justify-center p-6 relative bg-slate-900">
+                <!-- SCREEN: START -->
+                <div id="screen-start" class="text-center flex flex-col items-center gap-6">
+                    <h1 class="text-6xl font-black italic tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-400">SLOT ROGUE</h1>
+                    <div class="w-24 h-24 bg-slate-800 rounded-2xl p-2 border border-slate-600">
+                        <img src="https://raw.githubusercontent.com/trm6011-hub/material2/main/yuusya_game.png" alt="Hero" class="w-full h-full object-contain pixel-art">
+                    </div>
+                    <p class="text-slate-400 max-w-md text-sm italic">7ラウンドの運命を切り拓け。</p>
+                    <div class="w-full max-w-xs flex flex-col gap-2">
+                        <input type="text" id="player-name-input" placeholder="冒険者の名前" class="bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 text-center text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" maxlength="10">
+                        <button id="btn-start" class="bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-bold py-4 rounded-xl transition-all shadow-lg shadow-emerald-500/20">冒険を始める</button>
+                    </div>
+                    <div id="leaderboard-preview" class="mt-4 w-full bg-slate-800/50 p-4 rounded-xl text-left border border-slate-700">
+                        <h3 class="text-xs font-bold text-slate-500 uppercase mb-2">Hall of Fame</h3>
+                        <div id="leaderboard-list" class="text-sm space-y-1 text-slate-500 italic">読み込み中...</div>
+                    </div>
+                </div>
+
+                <div id="screen-transition" class="hidden w-full flex flex-col items-center gap-6 text-center">
+                    <div class="space-y-2">
+                        <h2 id="trans-round-num" class="text-emerald-500 font-black text-xl uppercase tracking-widest">ROUND 1</h2>
+                        <h3 id="trans-event-name" class="text-5xl font-black italic text-white uppercase">NORMAL BATTLE</h3>
+                    </div>
+                    <div id="trans-event-icon-container" class="w-44 h-44 bg-slate-800 rounded-3xl flex items-center justify-center shadow-2xl border border-slate-700 overflow-hidden p-4">
+                        <img id="trans-event-img" src="" alt="Event" class="max-w-full max-h-full object-contain pixel-art">
+                        <span id="trans-event-emoji" class="text-7xl hidden">❓</span>
+                    </div>
+                    <p id="trans-event-desc" class="text-slate-400 max-w-xs text-sm italic">運命の歯車が回りだす...</p>
+                    <button id="btn-proceed" class="bg-white hover:bg-slate-200 text-slate-900 font-black py-4 px-16 rounded-xl transition-all text-xl">進む</button>
+                </div>
+
+                <!-- SCREEN: BATTLE -->
+                <div id="screen-battle" class="hidden w-full flex flex-col items-center gap-6">
+                    <div class="flex justify-between w-full items-end gap-4">
+                        <div class="flex flex-col items-center gap-2">
+                            <div id="enemy-sprite" class="w-36 h-36 bg-slate-800 rounded-2xl flex items-center justify-center shadow-xl border border-rose-500/30 p-2 relative">
+                                <img id="enemy-img" src="" class="w-full h-full object-contain pixel-art">
+                                <div id="slash-layer" class="slash-container"></div>
+                            </div>
+                            <div class="flex flex-col items-center">
+                                <span id="enemy-name" class="font-bold text-rose-400 uppercase text-lg">Enemy</span>
+                                <span id="enemy-slot-range-battle" class="text-[10px] bg-slate-800 px-3 py-0.5 rounded-full text-slate-400 border border-slate-700">Slot: 0~0</span>
+                            </div>
+                            <div class="flex flex-col items-center gap-1">
+                                <span id="enemy-hp-text" class="text-xs font-mono font-bold">10/10</span>
+                                <div class="w-40 h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+                                    <div id="enemy-hp-bar" class="h-full bg-rose-500 transition-all duration-300" style="width: 100%"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-4xl font-black text-slate-700 italic pb-16">VS</div>
+                        <div class="flex flex-col items-center gap-2">
+                            <div id="player-sprite" class="w-36 h-36 bg-slate-800 rounded-full flex items-center justify-center shadow-xl border border-emerald-500/30 p-2 relative">
+                                <img src="https://raw.githubusercontent.com/trm6011-hub/material2/main/yuusya_game.png" class="w-full h-full object-contain pixel-art">
+                            </div>
+                            <div class="flex flex-col items-center">
+                                <span id="player-name-battle" class="font-bold text-emerald-400 text-lg uppercase truncate max-w-[120px]">HERO</span>
+                                <span id="player-slot-range-hud" class="text-[10px] bg-slate-800 px-3 py-0.5 rounded-full text-slate-400 border border-slate-700">Slot: 0~9</span>
+                            </div>
+                            <div class="flex flex-col items-center gap-1">
+                                <span id="player-hp-text-battle" class="text-xs font-mono font-bold">20/20</span>
+                                <div class="w-40 h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+                                    <div id="player-hp-bar-battle" class="h-full bg-emerald-500 transition-all duration-300" style="width: 100%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex gap-6 items-center justify-center py-6 w-full bg-slate-800/40 rounded-3xl border border-slate-700 shadow-inner">
+                        <div id="enemy-slot" class="w-20 h-24 bg-slate-900 rounded-xl border-2 border-slate-600 flex items-center justify-center text-4xl font-mono font-black text-rose-400">?</div>
+                        <div class="text-2xl font-bold text-slate-600">vs</div>
+                        <div id="player-slot" class="w-20 h-24 bg-slate-900 rounded-xl border-2 border-slate-600 flex items-center justify-center text-4xl font-mono font-black text-emerald-400">?</div>
+                    </div>
+                    <div id="battle-message" class="h-8 text-lg font-bold text-center text-white italic">運命のスロットを回せ</div>
+                    <button id="btn-roll" class="bg-indigo-500 hover:bg-indigo-400 text-white font-black py-5 px-24 rounded-2xl transition-all shadow-xl text-2xl transform active:scale-95">SLOT ROLL!</button>
+                </div>
+
+                <!-- SCREEN: SHOP -->
+                <div id="screen-shop" class="hidden w-full flex flex-col items-center gap-4">
+                    <div class="text-center">
+                        <h2 class="text-4xl font-black text-yellow-400 italic uppercase">Mystery Shop</h2>
+                        <p class="text-slate-400 text-xs italic">Round 5 限定の出店。</p>
+                    </div>
+                    <div class="w-full max-w-2xl grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="space-y-3">
+                            <div id="shop-fixed-item"></div>
+                            <div id="shop-magic-item"></div>
+                        </div>
+                        <div id="shop-items" class="space-y-2"></div>
+                    </div>
+                    <button id="btn-leave-shop" class="mt-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-3 px-10 rounded-xl uppercase text-sm border border-slate-600 transition-all">旅を続ける</button>
+                </div>
+
+                <!-- SCREEN: EVENT -->
+                <div id="screen-event" class="hidden w-full flex flex-col items-center gap-6">
+                    <div id="event-icon" class="w-32 h-32 bg-indigo-500/20 rounded-full flex items-center justify-center text-6xl shadow-xl border border-indigo-500/50">❓</div>
+                    <div class="text-center">
+                        <h2 id="event-title" class="text-4xl font-black text-indigo-400 italic uppercase">Random Event</h2>
+                        <p id="event-description" class="text-slate-400 mt-2 text-sm italic">未知の運命が待ち受けている...</p>
+                    </div>
+                    <div id="event-action-container" class="w-full flex flex-col gap-3 mt-4 max-w-sm"></div>
+                </div>
+
+                <!-- SCREEN: RESULT -->
+                <div id="screen-result" class="hidden w-full flex flex-col items-center gap-6 text-center">
+                    <div id="result-icon" class="text-8xl">🏆</div>
+                    <h2 id="result-title" class="text-5xl font-black italic uppercase">CLEAR!</h2>
+                    <div class="bg-slate-800 p-8 rounded-3xl border border-slate-700 w-full max-w-md shadow-inner">
+                        <div class="flex justify-between border-b border-slate-700 pb-4 mb-4">
+                            <span class="text-slate-400 italic font-bold text-lg">FINAL SCORE</span>
+                            <span id="final-score" class="text-4xl font-black text-yellow-400 tracking-tighter">0000</span>
+                        </div>
+                        <div id="score-details" class="text-left space-y-2 text-[10px] uppercase tracking-widest font-bold">
+                            <div class="flex justify-between"><span>Max HP Bonus (x10)</span><span id="score-max-hp">+0</span></div>
+                            <div class="flex justify-between text-emerald-400"><span>Damage Dealt (x8)</span><span id="score-dealt">+0</span></div>
+                            <div class="flex justify-between text-rose-400"><span>Damage Taken (-x10)</span><span id="score-taken">-0</span></div>
+                            <div class="flex justify-between text-blue-400"><span>Enemies Slain (x4)</span><span id="score-kills">+0</span></div>
+                            <div class="flex justify-between text-lime-400"><span>HP Healed (x4)</span><span id="score-healed">+0</span></div>
+                            <div class="flex justify-between text-amber-400"><span>Gold Spent (x1)</span><span id="score-spent">+0</span></div>
+                        </div>
+                    </div>
+                    <button id="btn-restart" class="bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-black py-5 px-16 rounded-2xl transition-all text-xl">タイトルへ戻る</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- RIGHT SIDEBAR: Items & Logs -->
+        <div id="sidebar" class="hidden w-full md:w-80 bg-slate-800/50 flex flex-col border-l border-slate-700">
+            <!-- Items Section -->
+            <div class="p-4 border-b border-slate-700">
+                <h3 class="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3">Inventory & Skills</h3>
+                <div class="flex flex-col gap-2">
+                    <button id="use-herb" class="w-full bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-400 p-3 rounded-xl border border-emerald-500/30 flex flex-col items-start transition-all disabled:opacity-30">
+                        <div class="flex justify-between w-full font-bold">
+                            <span>🌿 癒しのハーブ x<span id="count-herb">1</span></span>
+                        </div>
+                        <span class="text-[9px] text-emerald-300/70">自身のHPを 5 回復する</span>
+                    </button>
+                    <button id="use-potion" class="w-full bg-amber-600/20 hover:bg-amber-600/40 text-amber-400 p-3 rounded-xl border border-amber-500/30 flex flex-col items-start transition-all disabled:opacity-30">
+                        <div class="flex justify-between w-full font-bold">
+                            <span>🧪 最大出目の薬 x<span id="count-potion">1</span></span>
+                        </div>
+                        <span class="text-[9px] text-amber-300/70">次の自分の出目を最大値にする</span>
+                    </button>
+                    <button id="use-flame" class="hidden w-full bg-rose-600/20 hover:bg-rose-600/40 text-rose-400 p-3 rounded-xl border border-rose-500/30 flex flex-col items-start transition-all disabled:opacity-30">
+                        <div class="flex justify-between w-full font-bold">
+                            <span>🔥 魔法・火炎 x<span id="count-flame">0</span></span>
+                        </div>
+                        <span class="text-[9px] text-rose-300/70">次の自分の出目に +5 加算する</span>
+                    </button>
+                    <button id="use-bolt" class="hidden w-full bg-purple-600/20 hover:bg-purple-600/40 text-purple-400 p-3 rounded-xl border border-purple-500/30 flex flex-col items-start transition-all disabled:opacity-30">
+                        <div class="flex justify-between w-full font-bold">
+                            <span>⚡ 魔法・電撃 x<span id="count-bolt">0</span></span>
+                        </div>
+                        <span class="text-[9px] text-purple-300/70">次の敵の出目を最低値(Min)にする</span>
+                    </button>
+                </div>
+                <div class="mt-4 flex gap-2">
+                    <div id="buff-indicator" class="hidden bg-amber-500 text-slate-900 text-[9px] px-2 py-1 rounded font-black uppercase">Next Max</div>
+                    <div id="flame-indicator" class="hidden bg-rose-500 text-white text-[9px] px-2 py-1 rounded font-black uppercase">Flame +5</div>
+                    <div id="debuff-indicator" class="hidden bg-purple-500 text-white text-[9px] px-2 py-1 rounded font-black uppercase">Enemy Min</div>
+                </div>
+            </div>
+
+            <!-- Log Section -->
+            <div class="flex-grow flex flex-col overflow-hidden">
+                <h3 class="p-4 pb-0 text-[10px] font-black text-slate-500 uppercase tracking-widest">Adventure Log</h3>
+                <div id="log" class="flex-grow p-4 font-mono text-[10px] overflow-y-auto text-slate-400 space-y-1"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const audioHit = new Audio('https://raw.githubusercontent.com/trm6011-hub/material2/main/maou_se_battle14.mp3');
+        const audioHeal = new Audio('https://raw.githubusercontent.com/trm6011-hub/material2/main/maou_se_8bit08.mp3');
+        const playSound = (sound) => {
+            sound.currentTime = 0;
+            sound.play().catch(e => console.log("Audio play prevented"));
+        };
+    </script>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getFirestore, collection, addDoc, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+
+        const appId = 'slot-rogue-v7-final-landscape';
+        let db, auth, authReady = false;
+
+        const initFirebase = async () => {
+            try {
+                if (typeof __firebase_config !== 'undefined') {
+                    const app = initializeApp(JSON.parse(__firebase_config));
+                    db = getFirestore(app);
+                    auth = getAuth(app);
+                    await signInAnonymously(auth);
+                    authReady = true;
+                }
+                loadLeaderboard();
+            } catch (e) { console.warn("Firebase Init Skip", e); }
+        };
+
+        const ENEMY_TYPES = {
+            normal: { name: "Slime", hp: 6, min: 0, max: 6, gold: 8, img: "https://raw.githubusercontent.com/trm6011-hub/material2/main/fantasy_game_character_slime.png" },
+            elite: { name: "Knight", hp: 10, min: 0, max: 9, gold: 12, img: "https://raw.githubusercontent.com/trm6011-hub/material2/main/knight.png" },
+            boss: { name: "Demon Lord", hp: 20, min: 2, max: 10, gold: 0, img: "https://raw.githubusercontent.com/trm6011-hub/material2/main/dragon_fire3_red.png" },
+            weak: { name: "Little Slime", hp: 4, min: 0, max: 3, gold: 6, img: "https://raw.githubusercontent.com/trm6011-hub/material2/main/fantasy_game_character_slime.png" }
+        };
+
+        const state = {
+            playerName: "冒険者",
+            currentRound: 0,
+            maxRounds: 7,
+            player: {
+                hp: 20, maxHp: 20,
+                slotMin: 0, slotMax: 9,
+                money: 0, damageReduction: 0, damageBonus: 0,
+                totalDamageDealt: 0, totalDamageTaken: 0,
+                enemiesDefeated: 0,
+                totalHealed: 0,
+                totalGoldSpent: 0,
+                isNextMax: false,
+                isEnemyMin: false,
+                isFlameActive: false,
+                inventory: { herb: 1, potion: 1, flame: 0, bolt: 0 }
+            },
+            currentEnemy: null,
+            lastEventType: null,
+            nextEventType: null,
+            isRolling: false,
+            usedEvents: [],
+            isShopUsed: false,
+            weights: { normal: 30, elite: 15, random: 30 }
+        };
+
+        const showScreen = (id) => {
+            ['start', 'transition', 'battle', 'shop', 'event', 'result'].forEach(s => {
+                const el = document.getElementById(`screen-${s}`);
+                if (el) el.classList.add('hidden');
+            });
+            const target = document.getElementById(`screen-${id}`);
+            if (target) target.classList.remove('hidden');
+            
+            const isHUDVisible = !(id === 'start' || id === 'result');
+            document.getElementById('hud').classList.toggle('hidden', !isHUDVisible);
+            document.getElementById('sidebar').classList.toggle('hidden', !isHUDVisible);
+        };
+
+        const log = (msg, color = 'text-slate-400') => {
+            const l = document.getElementById('log');
+            l.innerHTML += `<div class="${color}">> ${msg}</div>`;
+            l.scrollTop = l.scrollHeight;
+        };
+
+        const nextRound = () => {
+            state.currentRound++;
+            if (state.currentRound > state.maxRounds) {
+                finishGame(true);
+                return;
+            }
+
+            if (state.currentRound === 1) {
+                state.nextEventType = 'normal';
+            } else if (state.currentRound === 5) {
+                state.nextEventType = 'shop';
+                state.isShopUsed = true;
+            } else if (state.currentRound === state.maxRounds) {
+                state.nextEventType = 'boss';
+            } else {
+                state.nextEventType = calculateNextEvent();
+            }
+
+            setupTransitionScreen();
+        };
+
+        const calculateNextEvent = () => {
+            let currentWeights = { ...state.weights };
+            currentWeights.shop = 0; // Round 5以外はショップなし
+
+            if (state.lastEventType && currentWeights[state.lastEventType]) {
+                const decVal = 15;
+                const incVal = 5;
+                currentWeights[state.lastEventType] = Math.max(0, currentWeights[state.lastEventType] - decVal);
+                
+                const otherKeys = Object.keys(currentWeights).filter(k => k !== state.lastEventType && currentWeights[k] !== 0);
+                otherKeys.forEach(k => {
+                    currentWeights[k] += incVal;
+                });
+            }
+
+            // ランダムイベントが尽きたらノーマルバトルへ
+            if (state.usedEvents.length >= 3) {
+                currentWeights.normal += (currentWeights.random || 0);
+                currentWeights.random = 0;
+            }
+
+            const total = Object.values(currentWeights).reduce((a, b) => a + b, 0);
+            let r = Math.random() * total;
+            for (let type in currentWeights) {
+                if (r < currentWeights[type]) return type;
+                r -= currentWeights[type];
+            }
+            return 'normal';
+        };
+
+        const setupTransitionScreen = () => {
+            state.lastEventType = state.nextEventType;
+            const t = state.nextEventType;
+            
+            document.getElementById('trans-round-num').textContent = `ROUND ${state.currentRound}`;
+            document.getElementById('current-round').textContent = `${state.currentRound}/${state.maxRounds}`;
+            
+            const nameEl = document.getElementById('trans-event-name');
+            const descEl = document.getElementById('trans-event-desc');
+            const imgEl = document.getElementById('trans-event-img');
+            const emojiEl = document.getElementById('trans-event-emoji');
+
+            imgEl.classList.remove('hidden');
+            emojiEl.classList.add('hidden');
+
+            if (t === 'normal') {
+                nameEl.textContent = "Normal Battle";
+                descEl.textContent = "弱い魔物がこちらを伺っている...";
+                imgEl.src = ENEMY_TYPES.normal.img;
+            } else if (t === 'elite') {
+                nameEl.textContent = "Elite Battle";
+                descEl.textContent = "手強い魔物だ。油断はできない！";
+                imgEl.src = ENEMY_TYPES.elite.img;
+            } else if (t === 'boss') {
+                nameEl.textContent = "Final Boss";
+                descEl.textContent = "この地の王。すべての力を出し切れ！";
+                imgEl.src = ENEMY_TYPES.boss.img;
+            } else if (t === 'shop') {
+                nameEl.textContent = "Mystery Shop";
+                descEl.textContent = "5ラウンド目のみ開かれる不思議な店。";
+                imgEl.classList.add('hidden');
+                emojiEl.classList.remove('hidden');
+                emojiEl.textContent = "💰";
+            } else if (t === 'random') {
+                nameEl.textContent = "Random Event";
+                descEl.textContent = "道中に何かを見つけたようだ。";
+                imgEl.classList.add('hidden');
+                emojiEl.classList.remove('hidden');
+                emojiEl.textContent = "❓";
+            }
+
+            showScreen('transition');
+            updateHUD();
+        };
+
+        const initBattle = (type) => {
+            const base = ENEMY_TYPES[type];
+            state.currentEnemy = { ...base, hp: base.hp, maxHp: base.hp };
+            
+            document.getElementById('enemy-img').src = base.img;
+            document.getElementById('enemy-name').textContent = base.name;
+            document.getElementById('enemy-hp-text').textContent = `${base.hp}/${base.hp}`;
+            document.getElementById('enemy-hp-bar').style.width = '100%';
+            document.getElementById('enemy-slot-range-battle').textContent = `Slot: ${base.min}~${base.max}`;
+            
+            document.getElementById('player-hp-text-battle').textContent = `${state.player.hp}/${state.player.maxHp}`;
+            document.getElementById('player-hp-bar-battle').style.width = `${(state.player.hp / state.player.maxHp) * 100}%`;
+            document.getElementById('player-slot-range-hud').textContent = `Slot: ${state.player.slotMin}~${state.player.slotMax}`;
+            
+            document.getElementById('enemy-slot').textContent = "?";
+            document.getElementById('player-slot').textContent = "?";
+            document.getElementById('battle-message').textContent = "スロットを回してください";
+            document.getElementById('btn-roll').disabled = false;
+            state.isRolling = false;
+            
+            showScreen('battle');
+            log(`${base.name}との戦闘開始！`);
+            updateHUD();
+        };
+
+        const executeRoll = async () => {
+            if (state.isRolling) return;
+            state.isRolling = true;
+            document.getElementById('btn-roll').disabled = true;
+
+            const pSlot = document.getElementById('player-slot');
+            const eSlot = document.getElementById('enemy-slot');
+            pSlot.classList.add('slot-rolling');
+            eSlot.classList.add('slot-rolling');
+
+            await new Promise(r => setTimeout(r, 800));
+
+            pSlot.classList.remove('slot-rolling');
+            eSlot.classList.remove('slot-rolling');
+
+            // Player logic
+            let pVal = state.player.isNextMax ? state.player.slotMax : Math.floor(Math.random() * (state.player.slotMax - state.player.slotMin + 1)) + state.player.slotMin;
+            
+            if (state.player.isNextMax) {
+                state.player.isNextMax = false;
+                document.getElementById('buff-indicator').classList.add('hidden');
+                log("「薬」の効果発動：最大値確定！", "text-amber-400 font-bold");
+            }
+
+            // 火炎の効果適用 (加算)
+            if (state.player.isFlameActive) {
+                pVal += 5;
+                state.player.isFlameActive = false;
+                document.getElementById('flame-indicator').classList.add('hidden');
+                log("「火炎」の効果発動：出目に +5 ボーナス！", "text-rose-400 font-bold");
+            }
+            
+            // Enemy logic
+            let eVal = state.player.isEnemyMin ? state.currentEnemy.min : Math.floor(Math.random() * (state.currentEnemy.max - state.currentEnemy.min + 1)) + state.currentEnemy.min;
+            if (state.player.isEnemyMin) {
+                state.player.isEnemyMin = false;
+                document.getElementById('debuff-indicator').classList.add('hidden');
+                log("「電撃」の効果発動：敵の出目を最小に抑えた！", "text-purple-400 font-bold");
+            }
+
+            pSlot.textContent = pVal;
+            eSlot.textContent = eVal;
+
+            const diff = Math.abs(pVal - eVal);
+            if (diff === 0) {
+                document.getElementById('battle-message').textContent = "引き分け！ダメージなし";
+            } else if (pVal > eVal) {
+                playSound(audioHit);
+                const finalDmg = diff + state.player.damageBonus;
+                state.currentEnemy.hp -= finalDmg;
+                state.player.totalDamageDealt += finalDmg;
+                document.getElementById('battle-message').textContent = `${finalDmg} ダメージ与えた！`;
+                
+                // 演出: 斬撃とダメージポップ
+                triggerSlashEffect();
+                createDamagePop(document.getElementById('enemy-sprite'), finalDmg, 'text-emerald-400');
+            } else {
+                playSound(audioHit);
+                let actualDmg = Math.max(0, diff - state.player.damageReduction);
+                state.player.hp -= actualDmg;
+                state.player.totalDamageTaken += actualDmg;
+                document.getElementById('battle-message').textContent = `${actualDmg} ダメージ受けた...`;
+                
+                // 演出: 画面揺れとダメージポップ
+                triggerScreenShake();
+                createDamagePop(document.getElementById('player-sprite'), actualDmg, 'text-rose-400');
+            }
+
+            updateBattleUI();
+
+            if (state.player.hp <= 0) {
+                finishGame(false);
+            } else if (state.currentEnemy.hp <= 0) {
+                handleVictory();
+            } else {
+                state.isRolling = false;
+                document.getElementById('btn-roll').disabled = false;
+                updateHUD();
+            }
+        };
+
+        const handleVictory = () => {
+            log(`${state.currentEnemy.name}を撃破した。`);
+            state.player.enemiesDefeated++;
+            
+            // エリートドロップ判定
+            if (state.currentEnemy.name === "Knight" && Math.random() < 0.2) {
+                state.player.inventory.herb++;
+                log("Knightが癒しのハーブを落とした！", "text-emerald-400 font-bold");
+            }
+            if (state.currentEnemy.gold > 0) {
+                state.player.money += state.currentEnemy.gold;
+                log(`${state.currentEnemy.gold}G を手に入れた。`, 'text-yellow-400');
+            }
+            document.getElementById('btn-roll').disabled = true;
+            setTimeout(() => nextRound(), 1200);
+        };
+
+        const triggerSlashEffect = () => {
+            const container = document.getElementById('slash-layer');
+            container.innerHTML = '';
+            const slash = document.createElement('div');
+            slash.className = 'slash-effect';
+            container.appendChild(slash);
+            setTimeout(() => slash.remove(), 400);
+        };
+
+        const triggerScreenShake = () => {
+            const game = document.getElementById('game-container');
+            game.classList.remove('shake-heavy');
+            void game.offsetWidth; // Trigger reflow
+            game.classList.add('shake-heavy');
+            setTimeout(() => game.classList.remove('shake-heavy'), 400);
+        };
+
+        const createDamagePop = (el, val, color) => {
+            const pop = document.createElement('div');
+            pop.className = `absolute text-3xl font-black italic damage-pop ${color} pointer-events-none z-50`;
+            pop.textContent = `-${val}`;
+            const rect = el.getBoundingClientRect();
+            const containerRect = document.getElementById('game-container').getBoundingClientRect();
+            pop.style.left = `${rect.left - containerRect.left + rect.width/2}px`;
+            pop.style.top = `${rect.top - containerRect.top}px`;
+            document.getElementById('game-container').appendChild(pop);
+            setTimeout(() => pop.remove(), 1000);
+        };
+
+        const updateBattleUI = () => {
+            const eHP = Math.max(0, state.currentEnemy.hp);
+            const pHP = Math.max(0, state.player.hp);
+            document.getElementById('enemy-hp-text').textContent = `${eHP}/${state.currentEnemy.maxHp}`;
+            document.getElementById('enemy-hp-bar').style.width = `${(eHP / state.currentEnemy.maxHp) * 100}%`;
+            document.getElementById('player-hp-text-battle').textContent = `${pHP}/${state.player.maxHp}`;
+            document.getElementById('player-hp-bar-battle').style.width = `${(pHP / state.player.maxHp) * 100}%`;
+            updateHUD();
+        };
+
+        const updateHUD = () => {
+            const p = state.player;
+            document.getElementById('player-hp-text').textContent = `${p.hp}/${p.maxHp}`;
+            document.getElementById('player-hp-bar').style.width = `${(p.hp / p.maxHp) * 100}%`;
+            document.getElementById('player-money').textContent = `${p.money}G`;
+            document.getElementById('current-round').textContent = `${state.currentRound}/${state.maxRounds}`;
+            document.getElementById('player-slot-range-hud').textContent = `Slot: ${p.slotMin}~${p.slotMax}`;
+
+            document.getElementById('count-herb').textContent = p.inventory.herb;
+            document.getElementById('count-potion').textContent = p.inventory.potion;
+            document.getElementById('count-flame').textContent = p.inventory.flame;
+            document.getElementById('count-bolt').textContent = p.inventory.bolt;
+
+            // 魔法・アイテムの有効化判定 (極限までシンプル化)
+            const isInBattle = !document.getElementById('screen-battle').classList.contains('hidden');
+            
+            document.getElementById('use-herb').disabled = p.inventory.herb <= 0 || p.hp === p.maxHp;
+            document.getElementById('use-potion').disabled = p.inventory.potion <= 0 || p.isNextMax;
+            
+            // 魔法: バトル中かつ所持数>0なら使用可能
+            const fBtn = document.getElementById('use-flame');
+            const bBtn = document.getElementById('use-bolt');
+            
+            fBtn.classList.toggle('hidden', p.inventory.flame <= 0);
+            bBtn.classList.toggle('hidden', p.inventory.bolt <= 0);
+            
+            fBtn.disabled = !isInBattle || p.inventory.flame <= 0 || p.isFlameActive;
+            bBtn.disabled = !isInBattle || p.inventory.bolt <= 0 || p.isEnemyMin;
+        };
+
+        const initShop = () => {
+            const shopContainer = document.getElementById('shop-items');
+            const fixedContainer = document.getElementById('shop-fixed-item');
+            const magicContainer = document.getElementById('shop-magic-item');
+            shopContainer.innerHTML = '';
+            
+            // Daily Special: Herb (2G) - Now pushes to inventory
+            fixedContainer.innerHTML = '<span class="text-[10px] font-bold text-emerald-400 uppercase tracking-widest mb-1 block">Daily Special</span>';
+            const fixedHeal = { id:'f-herb', name: "癒しのハーブ", desc: "自身のHPを 5 回復する薬草を 1 個買う", cost: 2, action: () => { 
+                state.player.inventory.herb++; 
+                log("癒しのハーブを購入し、鞄に入れた。");
+            }};
+            fixedContainer.appendChild(createShopButton(fixedHeal, false));
+
+            // Magic Section (10G)
+            magicContainer.innerHTML = '<span class="text-[10px] font-bold text-purple-400 uppercase tracking-widest mt-2 mb-1 block">Magic Goods</span>';
+            const magicPool = [
+                { id: 'm-flame', name: '魔法・火炎', desc: '敵に直接3ダメージを与える', cost: 10, action: () => { state.player.inventory.flame++; } },
+                { id: 'm-bolt', name: '魔法・電撃', desc: '次の敵の出目を最小(Min)にする', cost: 10, action: () => { state.player.inventory.bolt++; } }
+            ];
+            const selectedMagic = magicPool[Math.floor(Math.random() * magicPool.length)];
+            magicContainer.appendChild(createShopButton(selectedMagic, true));
+
+            // Random Items (Price -1G adjusted)
+            const pool = [
+                { id: 'slot', name: 'スロット強化', desc: 'スロットを 3~12 に強化する', cost: 7, action: () => { state.player.slotMin = 3; state.player.slotMax = 12; } },
+                { id: 'guard', name: '守りの護符', desc: '受けるダメージを常に -1 する', cost: 7, action: () => { state.player.damageReduction += 1; } },
+                { id: 'vitality', name: '生命の雫', desc: '最大HPを +5 し、全回復する', cost: 7, action: () => { state.player.maxHp += 5; state.player.hp = state.player.maxHp; } },
+                { id: 'power', name: '力の腕輪', desc: '与えるダメージを常に +1 する', cost: 6, action: () => { state.player.damageBonus += 1; } },
+                { id: 'potion-refill', name: '最大出目の薬', desc: '次の出目を最大にする薬を補充', cost: 4, action: () => { state.player.inventory.potion++; } }
+            ];
+
+            const selected = pool.sort(() => 0.5 - Math.random()).slice(0, 3);
+            selected.forEach(item => shopContainer.appendChild(createShopButton(item, true)));
+
+            showScreen('shop');
+        };
+
+        const createShopButton = (item, limitOne) => {
+            const btn = document.createElement('button');
+            btn.className = "w-full flex justify-between items-center bg-slate-800 hover:bg-slate-700 p-3 rounded-xl border border-slate-700 transition-all text-left group disabled:opacity-50";
+            btn.innerHTML = `
+                <div>
+                    <div class="font-bold text-white group-hover:text-yellow-400 text-sm">${item.name}</div>
+                    <div class="text-[10px] text-slate-400 mt-0.5">${item.desc}</div>
+                </div>
+                <div class="bg-yellow-500/20 text-yellow-400 px-3 py-1 rounded-full font-black text-sm">${item.cost}G</div>
+            `;
+            btn.onclick = () => {
+                if (state.player.money >= item.cost) {
+                    state.player.money -= item.cost;
+                    state.player.totalGoldSpent += item.cost;
+                    
+                    // 特別処理: 生命の雫の回復分をスコアに加算
+                    if (item.id === 'vitality') {
+                        const healAmt = (state.player.maxHp + 5) - state.player.hp;
+                        state.player.totalHealed += healAmt;
+                    }
+                    
+                    item.action();
+                    updateHUD();
+                    log(`${item.name}を購入した。`);
+                    if (limitOne) {
+                        btn.disabled = true;
+                        btn.innerHTML = `<div><div class="font-bold text-slate-500 text-sm">SOLD OUT</div></div>`;
+                    }
+                } else {
+                    log("お金が足りません！");
+                }
+            };
+            return btn;
+        };
+
+        const initRandomEvent = () => {
+            const container = document.getElementById('event-action-container');
+            container.innerHTML = '';
+            
+            const pool = [
+                { 
+                    id: 'spring', title: "祝福の泉", icon: "⛲", desc: "透き通った水が湧き出ている。",
+                    label: "水を飲む (HP回復)", 
+                    action: () => {
+                        const val = Math.floor(Math.random() * (state.player.slotMax - state.player.slotMin + 1)) + state.player.slotMin;
+                        const actualHeal = Math.min(state.player.maxHp, state.player.hp + val) - state.player.hp;
+                        state.player.totalHealed += actualHeal;
+                        
+                        state.player.hp += actualHeal;
+                        playSound(audioHeal);
+                        showEventResult("祝福の泉", `冷たい水で活力が戻った。HPが ${actualHeal} 回復！`, "⛲");
+                    }
+                },
+                {
+                    id: 'stone', title: "試練の石碑", icon: "🗿", desc: "「強き意志を示せ」と刻まれている。6以上出せば道は開ける。",
+                    label: "運を天に任せる",
+                    action: () => {
+                        const val = Math.floor(Math.random() * (state.player.slotMax - state.player.slotMin + 1)) + state.player.slotMin;
+                        if (val >= 6) {
+                            state.player.slotMax += 1;
+                            showEventResult("試練の石碑", `石碑が輝いた（出目:${val}）！スロット上限が ${state.player.slotMax} に上がった。`, "✨");
+                        } else {
+                            showEventResult("試練の石碑", `何も起きない（出目:${val}）。力が足りなかったようだ。`, "💨");
+                        }
+                    }
+                },
+                {
+                    id: 'ambush', title: "草むらの奇襲", icon: "🌳", desc: "小さな影が飛び出してきた！",
+                    label: "応戦する (報酬あり)",
+                    action: () => { initBattle('weak'); }
+                }
+            ];
+
+            const available = pool.filter(e => !state.usedEvents.includes(e.id));
+            const ev = available[Math.floor(Math.random() * available.length)];
+            state.usedEvents.push(ev.id);
+
+            document.getElementById('event-title').textContent = ev.title;
+            document.getElementById('event-description').textContent = ev.desc;
+            document.getElementById('event-icon').textContent = ev.icon;
+
+            const btn = document.createElement('button');
+            btn.className = "bg-white text-slate-900 font-black py-4 rounded-xl hover:bg-slate-200 shadow-lg text-lg";
+            btn.textContent = ev.label;
+            btn.onclick = ev.action;
+            container.appendChild(btn);
+
+            showScreen('event');
+        };
+
+        const showEventResult = (title, desc, icon) => {
+            document.getElementById('event-title').textContent = title;
+            document.getElementById('event-description').textContent = desc;
+            document.getElementById('event-icon').textContent = icon;
+            const container = document.getElementById('event-action-container');
+            container.innerHTML = '';
+            const btn = document.createElement('button');
+            btn.className = "bg-indigo-500 text-white font-black py-4 rounded-xl shadow-lg";
+            btn.textContent = "次へ進む";
+            btn.onclick = nextRound;
+            container.appendChild(btn);
+        };
+
+        const finishGame = async (isClear) => {
+            const p = state.player;
+            const baseScore = (p.maxHp * 10) + (p.totalDamageDealt * 8) - (p.totalDamageTaken * 10);
+            const bonusScore = (p.enemiesDefeated * 4) + (p.totalHealed * 4) + (p.totalGoldSpent * 1);
+            const score = Math.floor(Math.max(0, baseScore + bonusScore));
+
+            document.getElementById('result-icon').textContent = isClear ? "🏆" : "💀";
+            document.getElementById('result-title').textContent = isClear ? "GAME CLEAR!" : "GAME OVER";
+            document.getElementById('final-score').textContent = score;
+            
+            // UI更新: スコア内訳 (ラベルに合わせて値を表示)
+            document.getElementById('score-max-hp').textContent = `+${p.maxHp * 10}`;
+            document.getElementById('score-dealt').textContent = `+${p.totalDamageDealt * 8}`;
+            document.getElementById('score-taken').textContent = `-${p.totalDamageTaken * 10}`;
+            document.getElementById('score-kills').textContent = `+${p.enemiesDefeated * 4}`;
+            document.getElementById('score-healed').textContent = `+${p.totalHealed * 4}`;
+            document.getElementById('score-spent').textContent = `+${Math.floor(p.totalGoldSpent * 1)}`;
+
+            showScreen('result');
+            
+            if (db && authReady) {
+                try {
+                    await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'leaderboard'), {
+                        name: state.playerName, score: score, timestamp: Date.now()
+                    });
+                    loadLeaderboard();
+                } catch (e) { console.warn("Score Save Fail", e); }
+            }
+        };
+
+        const loadLeaderboard = async () => {
+            if (!db) return;
+            const list = document.getElementById('leaderboard-list');
+            try {
+                const snap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'leaderboard'));
+                let scores = [];
+                snap.forEach(doc => scores.push(doc.data()));
+                scores.sort((a, b) => b.score - a.score);
+                const top = scores.slice(0, 5);
+                if (top.length === 0) { list.innerHTML = 'No records yet'; return; }
+                list.innerHTML = top.map((s, i) => `
+                    <div class="flex justify-between items-center bg-slate-700/30 px-3 py-2 rounded-lg">
+                        <span class="truncate max-w-[140px] text-xs font-bold"><span class="text-slate-500 mr-2">${i+1}</span>${s.name}</span>
+                        <span class="font-mono font-bold text-amber-400">${s.score}</span>
+                    </div>`).join('');
+            } catch (e) {}
+        };
+
+        document.getElementById('btn-start').onclick = () => {
+            const inputName = document.getElementById('player-name-input').value.trim();
+            state.playerName = inputName || "冒険者";
+            
+            document.getElementById('player-name-battle').textContent = state.playerName;
+
+            state.currentRound = 0;
+            state.player = { 
+                hp: 20, maxHp: 20, 
+                slotMin: 0, slotMax: 9, 
+                money: 0, damageReduction: 0, damageBonus: 0, 
+                totalDamageDealt: 0, totalDamageTaken: 0, 
+                enemiesDefeated: 0, totalHealed: 0, totalGoldSpent: 0,
+                isNextMax: false, isEnemyMin: false, isFlameActive: false,
+                inventory: { herb: 1, potion: 1, flame: 0, bolt: 0 } 
+            };
+            state.usedEvents = [];
+            state.isShopUsed = false;
+            state.weights = { normal: 30, elite: 15, random: 30 };
+            document.getElementById('log').innerHTML = '';
+            document.getElementById('buff-indicator').classList.add('hidden');
+            document.getElementById('debuff-indicator').classList.add('hidden');
+            nextRound();
+        };
+
+        document.getElementById('btn-proceed').onclick = () => {
+            const t = state.nextEventType;
+            if (['normal', 'elite', 'boss', 'weak'].includes(t)) initBattle(t);
+            else if (t === 'shop') initShop();
+            else if (t === 'random') initRandomEvent();
+        };
+
+        // ITEM USE HANDLERS
+        document.getElementById('use-herb').onclick = () => {
+            if (state.player.inventory.herb > 0 && state.player.hp < state.player.maxHp) {
+                state.player.inventory.herb--;
+                const healAmt = Math.min(state.player.maxHp, state.player.hp + 5) - state.player.hp;
+                state.player.totalHealed += healAmt;
+                
+                state.player.hp += healAmt;
+                playSound(audioHeal);
+                log(`癒しのハーブを使用した。HPが ${healAmt} 回復。`);
+                updateHUD();
+                updateBattleUI();
+            }
+        };
+
+        document.getElementById('use-potion').onclick = () => {
+            if (state.player.inventory.potion > 0 && !state.player.isNextMax) {
+                state.player.inventory.potion--;
+                state.player.isNextMax = true;
+                document.getElementById('buff-indicator').classList.remove('hidden');
+                log("最大出目の薬を使用した。次の出目が最大値になる。");
+                updateHUD();
+            }
+        };
+
+        document.getElementById('use-flame').onclick = () => {
+            if (state.player.inventory.flame > 0 && !state.player.isFlameActive) {
+                state.player.inventory.flame--;
+                state.player.isFlameActive = true;
+                document.getElementById('flame-indicator').classList.remove('hidden');
+                log("魔法・火炎を使用した。次の出目に +5 加算される！", "text-rose-400 font-bold");
+                updateHUD();
+            }
+        };
+
+        document.getElementById('use-bolt').onclick = () => {
+            if (state.player.inventory.bolt > 0 && !state.player.isEnemyMin) {
+                state.player.inventory.bolt--;
+                state.player.isEnemyMin = true;
+                document.getElementById('debuff-indicator').classList.remove('hidden');
+                log("魔法・電撃！ 次の敵の出目を最小に固定した。", "text-purple-400 font-bold");
+                updateHUD();
+            }
+        };
+
+        document.getElementById('btn-roll').onclick = executeRoll;
+        document.getElementById('btn-leave-shop').onclick = nextRound;
+        document.getElementById('btn-restart').onclick = () => showScreen('start');
+
+        window.onload = () => {
+            showScreen('start');
+            initFirebase();
+        };
+    </script>
+</body>
+</html>
